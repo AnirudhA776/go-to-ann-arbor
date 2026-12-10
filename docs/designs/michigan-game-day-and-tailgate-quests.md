@@ -37,6 +37,12 @@ visible FINAL 70-0 result. This allows full quest and event testing
 their respective phases. Preview must not change the rest of the
 game's clock or lighting.
 
+Only ALL preview shows Reset Quest. It asks for confirmation before
+clearing the three Game Day visits and the permanent car unlock flag.
+It leaves the current car appearance, player save, and all other game
+progress untouched. A player standing in a checkpoint must leave and
+re-enter it before that visit counts again.
+
 Keep completed tailgate visits across days. The car reward stays
 unlocked permanently. The football event repeats daily.
 
@@ -73,6 +79,8 @@ unlocked permanently. The football event repeats daily.
 - Preview mode can demonstrate each event phase immediately, and ALL
   can demonstrate every Game Day feature together at any hour.
 - Auto mode still follows the daily Ann Arbor schedule after preview.
+- Reset Quest appears only in ALL, confirms first, and clears only
+  Game Day visits and the unlock flag.
 - The game remains playable without major performance regression.
 - Existing movement, vehicles, map, golf and fishing keep working.
 

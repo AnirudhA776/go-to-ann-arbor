@@ -71,7 +71,7 @@ import { buildDraftedHouses } from './drafted-houses.js';
 import { buildHelipads } from './helipads.js';
 import { speedLimitAt } from './speed-limits.js';
 import { townTime, crowdShares, trafficShare } from './town-clock.js';
-import { createMichiganGameDay } from './michigan-game-day.js';
+import { createMichiganGameDay, MICHIGAN_CAR_LOOK } from './michigan-game-day.js';
 import { createSeats } from './seats.js';
 import { CityAudioSystem } from './audio-system.js';
 import { fetchWeather, createPrecipitation } from './weather.js';
@@ -1227,7 +1227,22 @@ async function initApp() {
     } catch { /* Storage may be disabled or full. */ }
   }
 
-  const gameDay = createMichiganGameDay({ scene, groundHeight, getPlayer: () => controllerManager.getActiveEntity() });
+  const gameDay = createMichiganGameDay({ scene, groundHeight,
+    getPlayer: () => controllerManager.getActiveEntity(),
+    getPerson: () => {
+      const p = controllerManager.entities.person;
+      return controllerManager.activeMode === 'person' && !p.fallen && !p.chute && !p.sitting && !p.swing && !p.onBus ? p : null;
+    },
+    onReward: () => {
+      const look = controllerManager.carLook;
+      if (look?.kind === MICHIGAN_CAR_LOOK.kind && look.hex === MICHIGAN_CAR_LOOK.hex && (look.style & 7) === 7) return false;
+      controllerManager.restyleCar(MICHIGAN_CAR_LOOK);
+      savePlayerState();
+      return true;
+    },
+    onNotice: (message, seconds) => showNotice(message, seconds)
+  });
+  controllerManager.interactOnE = (e) => gameDay.tryInteract(e);
 
   const keptCamera = live.keep('camera', () => CameraSystem.makeCamera());
   // a camera that once followed a broken position keeps it: start it again rather than draw nothing
@@ -4030,7 +4045,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); gameDay.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); controllerManager.interactOnE = null; gameDay.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

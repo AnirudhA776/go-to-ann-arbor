@@ -10,6 +10,8 @@ const STOPS = [
 ];
 const SAVE_KEY = 'michiganGameDay';
 const BLUE = 0x00274c, MAIZE = 0xffcb05;
+const ANI = { x: -180, z: 1470 }; // open ground west of the stadium, off S Main St and Potter Ave
+export const MICHIGAN_CAR_LOOK = Object.freeze({ kind: 'sports', hex: BLUE, style: 7, nos: true });
 
 export function gameDayPhase(hour) {
   if (hour < 10) return 'upcoming';
@@ -18,7 +20,7 @@ export function gameDayPhase(hour) {
   return 'final';
 }
 
-export function createMichiganGameDay({ scene, groundHeight, getPlayer }) {
+export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerson, onReward, onNotice }) {
   const group = new THREE.Group();
   group.name = 'MichiganGameDayTailgates';
   scene.add(group);
@@ -83,20 +85,72 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer }) {
     }
   }
 
+  // Ani stays by the Big House after the tailgates close, so earned visits can be redeemed later.
+  const ani = new THREE.Group();
+  ani.name = 'Ani';
+  ani.position.set(ANI.x, groundHeight(ANI.x, ANI.z), ANI.z);
+  scene.add(ani);
+  mesh(geometry(new THREE.CylinderGeometry(0.28, 0.35, 0.95, 8)), blue, 0, 1.18, 0, ani);
+  mesh(head, skin, 0, 1.88, 0, ani);
+  mesh(geometry(new THREE.CylinderGeometry(0.27, 0.3, 0.18, 8)), maize, 0, 2.08, 0, ani);
+  const limb = geometry(new THREE.CylinderGeometry(0.11, 0.12, 0.8, 6));
+  for (const side of [-1, 1]) {
+    mesh(limb, blue, side * 0.18, 0.42, 0, ani);
+    mesh(limb, blue, side * 0.39, 1.24, 0, ani).rotation.z = side * 0.25;
+  }
+  mesh(geometry(new THREE.BoxGeometry(0.56, 0.14, 0.41)), maize, 0, 1.25, 0.23, ani);
+
   const saved = load(SAVE_KEY);
   const valid = new Set(STOPS.map((s) => s.id));
-  const visited = new Set(saved?.version === 1 && Array.isArray(saved.visited)
+  const visited = new Set((saved?.version === 1 || saved?.version === 2) && Array.isArray(saved.visited)
     ? saved.visited.filter((id) => valid.has(id)) : []);
+  let unlocked = saved?.version === 2 && saved.unlocked === true;
+  const saveQuest = () => save(SAVE_KEY, { version: 2, visited: [...visited], unlocked });
   const panel = document.getElementById('game-day-hud');
   const phaseText = document.getElementById('game-day-phase');
   const countText = document.getElementById('game-day-count');
   const nextText = document.getElementById('game-day-next');
   const preview = document.getElementById('game-day-preview');
+  const resetButton = document.getElementById('game-day-reset');
+  const resetConfirm = document.getElementById('game-day-reset-confirm');
+  const resetYes = document.getElementById('game-day-reset-yes');
+  const resetCancel = document.getElementById('game-day-reset-cancel');
   const rows = STOPS.map((stop) => document.querySelector(`[data-game-day-stop="${stop.id}"]`));
   let override = preview?.value || 'auto';
-  let phase = null, nextClockCheck = 0;
-  const onPreview = () => { override = preview.value; nextClockCheck = 0; };
+  let phase = null, nextClockCheck = 0, nearAni = false, confirmingReset = false;
+  const resetBlocked = new Set();
+  function setConfirmingReset(on) {
+    confirmingReset = on;
+    if (resetConfirm) resetConfirm.hidden = !on;
+    resetButton?.setAttribute('aria-expanded', String(on));
+  }
+  const onPreview = () => { override = preview.value; nextClockCheck = 0; setConfirmingReset(false); };
+  const onReset = () => {
+    if (override !== 'all' || phase !== 'all') return;
+    setConfirmingReset(true);
+    resetYes?.focus();
+  };
+  const onCancelReset = () => { setConfirmingReset(false); resetButton?.focus(); };
+  const onConfirmReset = () => {
+    if (override !== 'all' || phase !== 'all' || !confirmingReset) return;
+    visited.clear();
+    unlocked = false;
+    resetBlocked.clear();
+    const at = getPlayer()?.position;
+    if (at) for (const stop of STOPS) {
+      if (Math.hypot(at.x - stop.x, at.z - stop.z) <= 4.8) resetBlocked.add(stop.id);
+    }
+    saveQuest();
+    setConfirmingReset(false);
+    render();
+    onNotice?.('Game Day visits and car unlock cleared', 3);
+    resetButton?.focus();
+  };
   preview?.addEventListener('change', onPreview);
+  resetButton?.addEventListener('click', onReset);
+  resetYes?.addEventListener('click', onConfirmReset);
+  resetCancel?.addEventListener('click', onCancelReset);
+  setConfirmingReset(false);
 
   function render() {
     const words = { upcoming: 'Starts at 10:00 AM', pregame: 'Pregame · 10:00 AM–noon', live: 'Michigan vs Ohio State · live', final: 'FINAL · Michigan vs Ohio State', all: 'ALL · Game Day available 24/7' };
@@ -108,11 +162,20 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer }) {
       row.classList.toggle('visited', done);
       row.querySelector('.game-day-check').textContent = done ? '✓' : `${i + 1}`;
     });
-    if (nextText) nextText.textContent = visited.size === 3 ? 'All stops visited · find Ani near the Big House'
-      : phase === 'pregame' || phase === 'all' ? 'Visit each glowing checkpoint on foot or in a vehicle'
-        : phase === 'upcoming' ? 'Tailgates open at 10:00 AM Ann Arbor time'
-          : 'Tailgate visits resume at the next pregame';
+    if (nextText) {
+      let message;
+      if (nearAni) message = visited.size < 3 ? 'Ani: visit all three tailgates first'
+        : unlocked ? 'Ani: press E to use your Michigan car' : 'Ani: press E to unlock your Michigan car';
+      else if (unlocked) message = 'Michigan car unlocked · Ani can restore it near the Big House';
+      else if (visited.size === 3) message = 'All stops visited · find Ani near the Big House';
+      else if (phase === 'pregame' || phase === 'all') message = 'Visit each glowing checkpoint on foot or in a vehicle';
+      else if (phase === 'upcoming') message = 'Tailgates open at 10:00 AM Ann Arbor time';
+      else message = 'Tailgate visits resume at the next pregame';
+      nextText.textContent = message;
+    }
     if (panel) panel.dataset.phase = phase;
+    if (resetButton) resetButton.hidden = phase !== 'all';
+    if (phase !== 'all' && confirmingReset) setConfirmingReset(false);
   }
 
   function update() {
@@ -126,25 +189,51 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer }) {
         render();
       }
     }
+    const close = personNearAni();
+    if (close !== nearAni) { nearAni = close; render(); }
     if (phase !== 'pregame' && phase !== 'all') return;
     const at = getPlayer();
     if (!at?.position) return;
     const { x, y, z } = at.position;
     if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(y)) return;
     for (const stop of STOPS) {
+      if (resetBlocked.has(stop.id)) {
+        if (Math.hypot(x - stop.x, z - stop.z) > 4.8) resetBlocked.delete(stop.id);
+        continue;
+      }
       if (visited.has(stop.id) || Math.hypot(x - stop.x, z - stop.z) > 4.8) continue;
       if (Math.abs(y - groundHeight(stop.x, stop.z)) > 3.5) continue;
       visited.add(stop.id);
-      save(SAVE_KEY, { version: 1, visited: [...visited] });
+      saveQuest();
       render();
     }
+  }
+  function personNearAni() {
+    const p = getPerson?.()?.position;
+    return !!p && Math.hypot(p.x - ANI.x, p.z - ANI.z) < 3.2
+      && Math.abs(p.y - groundHeight(ANI.x, ANI.z)) < 2.5;
+  }
+  function tryInteract(e) {
+    if (!personNearAni()) return false;
+    if (e?.repeat) return true;
+    if (visited.size < STOPS.length) { onNotice?.('Visit all three tailgates first', 2.5); return true; }
+    if (!unlocked) { unlocked = true; saveQuest(); }
+    const applied = onReward?.();
+    onNotice?.(applied ? 'Michigan car unlocked · maize and blue!' : 'Your Michigan car is already ready', 3);
+    render();
+    return true;
   }
   update();
   return {
     update,
+    tryInteract,
     dispose() {
       preview?.removeEventListener('change', onPreview);
+      resetButton?.removeEventListener('click', onReset);
+      resetYes?.removeEventListener('click', onConfirmReset);
+      resetCancel?.removeEventListener('click', onCancelReset);
       group.removeFromParent();
+      ani.removeFromParent();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     }
