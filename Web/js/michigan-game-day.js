@@ -12,6 +12,10 @@ const SAVE_KEY = 'michiganGameDay';
 const BLUE = 0x00274c, MAIZE = 0xffcb05;
 const ANI = { x: -180, z: 1470 }; // open ground west of the stadium, off S Main St and Potter Ave
 export const MICHIGAN_CAR_LOOK = Object.freeze({ kind: 'sports', hex: BLUE, style: 7, nos: true });
+export const isMichiganRewardLook = (look) => look?.kind === MICHIGAN_CAR_LOOK.kind
+  && look.hex === BLUE && (look.style & 7) === 7;
+export const defaultPaintAfterGameDayReset = (look) => isMichiganRewardLook(look)
+  ? { ...look, hex: MAIZE, style: 0 } : null;
 
 export function gameDayPhase(hour) {
   if (hour < 10) return 'upcoming';
@@ -20,7 +24,7 @@ export function gameDayPhase(hour) {
   return 'final';
 }
 
-export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerson, onReward, onNotice }) {
+export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerson, onReward, onResetReward, onNotice }) {
   const group = new THREE.Group();
   group.name = 'MichiganGameDayTailgates';
   scene.add(group);
@@ -141,9 +145,11 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
       if (Math.hypot(at.x - stop.x, at.z - stop.z) <= 4.8) resetBlocked.add(stop.id);
     }
     saveQuest();
+    const paintRestored = onResetReward?.();
     setConfirmingReset(false);
     render();
-    onNotice?.('Game Day visits and car unlock cleared', 3);
+    onNotice?.(paintRestored ? 'Game Day reset · default car paint restored'
+      : 'Game Day visits and car unlock cleared', 3);
     resetButton?.focus();
   };
   preview?.addEventListener('change', onPreview);

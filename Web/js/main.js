@@ -71,7 +71,7 @@ import { buildDraftedHouses } from './drafted-houses.js';
 import { buildHelipads } from './helipads.js';
 import { speedLimitAt } from './speed-limits.js';
 import { townTime, crowdShares, trafficShare } from './town-clock.js';
-import { createMichiganGameDay, MICHIGAN_CAR_LOOK } from './michigan-game-day.js';
+import { createMichiganGameDay, MICHIGAN_CAR_LOOK, isMichiganRewardLook, defaultPaintAfterGameDayReset } from './michigan-game-day.js';
 import { createSeats } from './seats.js';
 import { CityAudioSystem } from './audio-system.js';
 import { fetchWeather, createPrecipitation } from './weather.js';
@@ -1235,8 +1235,15 @@ async function initApp() {
     },
     onReward: () => {
       const look = controllerManager.carLook;
-      if (look?.kind === MICHIGAN_CAR_LOOK.kind && look.hex === MICHIGAN_CAR_LOOK.hex && (look.style & 7) === 7) return false;
+      if (isMichiganRewardLook(look)) return false;
       controllerManager.restyleCar(MICHIGAN_CAR_LOOK);
+      savePlayerState();
+      return true;
+    },
+    onResetReward: () => {
+      const defaultLook = defaultPaintAfterGameDayReset(controllerManager.carLook);
+      if (!defaultLook) return false;
+      controllerManager.restyleCar(defaultLook);
       savePlayerState();
       return true;
     },
