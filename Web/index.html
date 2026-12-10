@@ -146,6 +146,25 @@
   <!-- Top-Left: where the player is (the neighbourhood or place, and the street-name signs) -->
   <header class="hud hud-top-left">
     <div id="hud-location" class="location" aria-live="off"></div>
+    <section id="game-day-hud" class="panel game-day-hud" aria-label="Michigan Game Day tailgate quest">
+      <div class="game-day-heading"><strong>Michigan Game Day</strong><span id="game-day-count" aria-live="polite">0/3</span></div>
+      <div id="game-day-phase" class="game-day-phase">Checking Ann Arbor time…</div>
+      <ol class="game-day-stops">
+        <li data-game-day-stop="pioneer"><span class="game-day-check">1</span>Pioneer High School</li>
+        <li data-game-day-stop="golf"><span class="game-day-check">2</span>U-M Golf Course</li>
+        <li data-game-day-stop="burns"><span class="game-day-check">3</span>Burns Park</li>
+      </ol>
+      <p id="game-day-next" class="game-day-next"></p>
+      <label class="game-day-preview">Game Day Preview
+        <select id="game-day-preview" aria-label="Game Day Preview phase">
+          <option value="auto">Auto · Ann Arbor time</option>
+          <option value="all">ALL · 24/7 testing</option>
+          <option value="pregame">Pregame</option>
+          <option value="live">Live game</option>
+          <option value="final">Final</option>
+        </select>
+      </label>
+    </section>
   </header>
 
   <!-- Top-Right Toolbar: Time of Day, Teleport, Map & Clean View -->

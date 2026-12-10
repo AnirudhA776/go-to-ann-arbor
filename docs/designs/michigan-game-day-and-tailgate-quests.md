@@ -6,11 +6,13 @@ Stadium, three pregame tailgate quests, an interactive NPC named Ani,
 and a permanent maize-and-blue car reward.
 
 ## Player Experience
-1. Between 10:00 AM and noon Ann Arbor time, tailgates appear near
-   Pioneer High School, U-M Golf Course, and Burns Park.
+1. Between 10:00 AM and noon Ann Arbor time, the Pioneer tailgate
+   appears at the southwest corner of W Stadium Blvd and S Main St;
+   the other two appear near U-M Golf Course and Burns Park.
 2. Each tailgate has recognizable Michigan-themed tents, fans,
    decorations, and a reachable checkpoint.
-3. Visiting each checkpoint marks progress from 0/3 to 3/3.
+3. Visiting each checkpoint on foot or in a vehicle marks progress
+   from 0/3 to 3/3.
 4. After visiting all three, the player approaches Ani near the
    Big House on foot and presses E to interact.
 5. Ani unlocks a Michigan-blue car with a visible maize accent.
@@ -26,9 +28,14 @@ and a permanent maize-and-blue car reward.
 Use America/Detroit local time. Tailgates run from 10:00 to 12:00,
 and the football game from 12:00 to 15:30 every day.
 
-Add a Game Day Preview control for pregame, live game, and final
-states so testing does not require waiting for actual clock time.
-Preview must not change the rest of the game's clock or lighting.
+Add a Game Day Preview control with Auto, ALL, pregame, live game,
+and final states. Auto follows the daily Ann Arbor schedule. ALL
+keeps every Game Day feature available together at any hour: tailgate
+checkpoints, Ani and the reward interaction, stadium action, and a
+visible FINAL 70-0 result. This allows full quest and event testing
+24/7 without waiting for clock time. Individual preview states show
+their respective phases. Preview must not change the rest of the
+game's clock or lighting.
 
 Keep completed tailgate visits across days. The car reward stays
 unlocked permanently. The football event repeats daily.
@@ -63,7 +70,9 @@ unlocked permanently. The football event repeats daily.
 - The reward persists after refresh.
 - Stadium spectators and 22 scripted players appear at game time.
 - The score ends at exactly Michigan 70, Ohio State 0.
-- Preview mode can demonstrate each event phase immediately.
+- Preview mode can demonstrate each event phase immediately, and ALL
+  can demonstrate every Game Day feature together at any hour.
+- Auto mode still follows the daily Ann Arbor schedule after preview.
 - The game remains playable without major performance regression.
 - Existing movement, vehicles, map, golf and fishing keep working.
 
