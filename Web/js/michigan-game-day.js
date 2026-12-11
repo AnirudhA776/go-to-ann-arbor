@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { load, save } from '../lamp-game.js';
 import { townTime } from './town-clock.js';
+import { createMichiganGameDayStadium, scoreAtHour, allHourAtSeconds, playAtHour, GAME_DAY_PLAYS } from './michigan-game-day-stadium.js';
 
 // Pioneer uses the open southwest corner of W Stadium Blvd and S Main St; the other checkpoints use mapped parking.
 const STOPS = [
@@ -18,10 +19,17 @@ export const defaultPaintAfterGameDayReset = (look) => isMichiganRewardLook(look
   ? { ...look, hex: MAIZE, style: 0 } : null;
 
 export function gameDayPhase(hour) {
-  if (hour < 10) return 'upcoming';
+  if (hour < 9) return 'upcoming';
   if (hour < 12) return 'pregame';
   if (hour < 15.5) return 'live';
   return 'final';
+}
+export function gameDayPreviewHour(mode, elapsedSeconds, autoHour) {
+  if (mode === 'all') return allHourAtSeconds(elapsedSeconds);
+  if (mode === 'pregame') return 11;
+  if (mode === 'live') return Math.min(16, 12 + Math.max(0, elapsedSeconds) / 50 * 3.5);
+  if (mode === 'final') return 16;
+  return autoHour;
 }
 
 export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerson, onReward, onResetReward, onNotice }) {
@@ -103,6 +111,7 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
     mesh(limb, blue, side * 0.39, 1.24, 0, ani).rotation.z = side * 0.25;
   }
   mesh(geometry(new THREE.BoxGeometry(0.56, 0.14, 0.41)), maize, 0, 1.25, 0.23, ani);
+  const stadium = createMichiganGameDayStadium(scene);
 
   const saved = load(SAVE_KEY);
   const valid = new Set(STOPS.map((s) => s.id));
@@ -112,6 +121,10 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
   const saveQuest = () => save(SAVE_KEY, { version: 2, visited: [...visited], unlocked });
   const panel = document.getElementById('game-day-hud');
   const phaseText = document.getElementById('game-day-phase');
+  const scorePanel = document.getElementById('game-day-scoreboard');
+  const scoreStatus = document.getElementById('game-day-score-status');
+  const scoreText = document.getElementById('game-day-score');
+  const playText = document.getElementById('game-day-play');
   const countText = document.getElementById('game-day-count');
   const nextText = document.getElementById('game-day-next');
   const preview = document.getElementById('game-day-preview');
@@ -121,22 +134,24 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
   const resetCancel = document.getElementById('game-day-reset-cancel');
   const rows = STOPS.map((stop) => document.querySelector(`[data-game-day-stop="${stop.id}"]`));
   let override = preview?.value || 'auto';
-  let phase = null, nextClockCheck = 0, nearAni = false, confirmingReset = false;
+  let phase = null, eventHour = 0, clockHour = 0, realMinuteKey = -1;
+  let shownScore = -1, shownMinute = -1, shownPlay = -1, shownAction = '', nearAni = false, confirmingReset = false, previewDirty = false;
+  let previewStartedAt = performance.now();
   const resetBlocked = new Set();
   function setConfirmingReset(on) {
     confirmingReset = on;
     if (resetConfirm) resetConfirm.hidden = !on;
     resetButton?.setAttribute('aria-expanded', String(on));
   }
-  const onPreview = () => { override = preview.value; nextClockCheck = 0; setConfirmingReset(false); };
+  const onPreview = () => { override = preview.value; previewStartedAt = performance.now(); previewDirty = true; setConfirmingReset(false); };
   const onReset = () => {
-    if (override !== 'all' || phase !== 'all') return;
+    if (override !== 'all') return;
     setConfirmingReset(true);
     resetYes?.focus();
   };
   const onCancelReset = () => { setConfirmingReset(false); resetButton?.focus(); };
   const onConfirmReset = () => {
-    if (override !== 'all' || phase !== 'all' || !confirmingReset) return;
+    if (override !== 'all' || !confirmingReset) return;
     visited.clear();
     unlocked = false;
     resetBlocked.clear();
@@ -159,8 +174,21 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
   setConfirmingReset(false);
 
   function render() {
-    const words = { upcoming: 'Starts at 10:00 AM', pregame: 'Pregame · 10:00 AM–noon', live: 'Michigan vs Ohio State · live', final: 'FINAL · Michigan vs Ohio State', all: 'ALL · Game Day available 24/7' };
-    if (phaseText) phaseText.textContent = words[phase];
+    const words = { upcoming: 'Starts at 9:00 AM', pregame: 'Pregame · 9:00 AM–noon', live: 'Michigan vs Ohio State · live', final: 'FINAL · Michigan vs Ohio State' };
+    const hour = Math.floor(eventHour), minute = Math.floor((eventHour - hour) * 60);
+    if (phaseText) phaseText.textContent = override === 'all'
+      ? `ALL · ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} · ${words[phase]}` : words[phase];
+    if (scorePanel) scorePanel.hidden = phase !== 'live' && phase !== 'final';
+    if (scoreStatus) scoreStatus.textContent = phase === 'live' ? 'LIVE' : 'FINAL';
+    if (scoreText) scoreText.textContent = `MICHIGAN ${shownScore} · OHIO STATE 0`;
+    if (playText) {
+      playText.hidden = phase !== 'live';
+      if (shownPlay >= 0) playText.textContent = shownAction === 'celebrate'
+        ? `Touchdown ${shownPlay + 1}/10 · ${GAME_DAY_PLAYS[shownPlay].name}`
+        : shownAction === 'punt' ? 'Ohio State punts · three-and-out'
+        : shownAction.startsWith('osu') ? `Ohio State · ${shownAction.slice(3)} down · three-and-out`
+          : `Michigan ${shownPlay + 1}/10 · ${GAME_DAY_PLAYS[shownPlay].name}`;
+    }
     if (countText) countText.textContent = `${visited.size}/3`;
     rows.forEach((row, i) => {
       if (!row) return;
@@ -174,30 +202,44 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
         : unlocked ? 'Ani: press E to use your Michigan car' : 'Ani: press E to unlock your Michigan car';
       else if (unlocked) message = 'Michigan car unlocked · Ani can restore it near the Big House';
       else if (visited.size === 3) message = 'All stops visited · find Ani near the Big House';
-      else if (phase === 'pregame' || phase === 'all') message = 'Visit each glowing checkpoint on foot or in a vehicle';
-      else if (phase === 'upcoming') message = 'Tailgates open at 10:00 AM Ann Arbor time';
+      else if (phase === 'pregame') message = 'Visit each glowing checkpoint on foot or in a vehicle';
+      else if (phase === 'upcoming') message = 'Tailgates open at 9:00 AM Ann Arbor time';
       else message = 'Tailgate visits resume at the next pregame';
       nextText.textContent = message;
     }
     if (panel) panel.dataset.phase = phase;
-    if (resetButton) resetButton.hidden = phase !== 'all';
-    if (phase !== 'all' && confirmingReset) setConfirmingReset(false);
+    if (resetButton) resetButton.hidden = override !== 'all';
+    if (override !== 'all' && confirmingReset) setConfirmingReset(false);
   }
 
   function update() {
     const now = Date.now();
-    if (now >= nextClockCheck) {
-      nextClockCheck = now + 1000;
-      const next = override === 'auto' ? gameDayPhase(townTime('now', now).hour) : override;
-      if (next !== phase) {
-        phase = next;
-        group.visible = phase === 'pregame' || phase === 'all';
-        render();
-      }
+    const perfNow = performance.now();
+    let changed = previewDirty;
+    previewDirty = false;
+    const minuteKey = Math.floor(now / 60000);
+    if (minuteKey !== realMinuteKey) {
+      realMinuteKey = minuteKey;
+      clockHour = townTime('now', now).hour;
     }
+    const autoHour = clockHour + (now % 60000) / 3600000;
+    eventHour = gameDayPreviewHour(override, (perfNow - previewStartedAt) / 1000, autoHour);
+    const next = gameDayPhase(eventHour);
+    if (next !== phase) { phase = next; group.visible = phase === 'pregame'; changed = true; }
+    const score = scoreAtHour(eventHour);
+    if (score !== shownScore) { shownScore = score; changed = true; }
+    const minute = Math.floor(eventHour * 60);
+    if (override === 'all' && minute !== shownMinute) { shownMinute = minute; changed = true; }
+    const play = playAtHour(eventHour);
+    const action = play?.phase === 'osu' ? `osu${play.down}` : play?.phase ?? '';
+    if ((play?.index ?? -1) !== shownPlay || action !== shownAction) {
+      shownPlay = play?.index ?? -1; shownAction = action; changed = true;
+    }
+    stadium.update(eventHour, perfNow / 1000, override === 'final');
+    if (changed) render();
     const close = personNearAni();
     if (close !== nearAni) { nearAni = close; render(); }
-    if (phase !== 'pregame' && phase !== 'all') return;
+    if (phase !== 'pregame') return;
     const at = getPlayer();
     if (!at?.position) return;
     const { x, y, z } = at.position;
@@ -240,6 +282,7 @@ export function createMichiganGameDay({ scene, groundHeight, getPlayer, getPerso
       resetCancel?.removeEventListener('click', onCancelReset);
       group.removeFromParent();
       ani.removeFromParent();
+      stadium.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     }

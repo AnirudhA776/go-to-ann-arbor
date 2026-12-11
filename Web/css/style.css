@@ -323,6 +323,11 @@ html.mac-window .hud-top-right { top: 58px; }
 .game-day-heading strong { font-size: 13px; }
 #game-day-count { font-weight: 750; color: #ffcb05; font-variant-numeric: tabular-nums; }
 .game-day-phase { margin-top: 3px; color: var(--text-2); }
+.game-day-scoreboard { display: flex; flex-wrap: wrap; gap: 3px 8px; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: #00274c; color: #ffcb05; font-variant-numeric: tabular-nums; }
+.game-day-scoreboard strong { letter-spacing: .06em; }
+.game-day-scoreboard[hidden] { display: none; }
+.game-day-play { margin-top: 4px; color: var(--text-2); font-size: 11px; }
+.game-day-play[hidden] { display: none; }
 .game-day-stops { margin: 9px 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .game-day-stops li { display: flex; align-items: center; gap: 8px; }
 .game-day-check { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; background: #00274c; color: #ffcb05; font-weight: 750; }
