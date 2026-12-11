@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { STADIUM, N, radiiAt, FIELD_Y, WALL_TOP, SEAT_TOP, AISLE_IN, CONCOURSE } from './stadium-shape.js';
 import { stadiumGround } from './terrain.js';
 import { TIER, XBOX } from './device-tier.js';
+import { PersonCrowd, PERSON_STYLE, gameDayRig, disposeGameDayCrowd } from './michigan-game-day-people.js';
 
-const BLUE = 0x00274c, MAIZE = 0xffcb05, SCARLET = 0xbb0000;
+const BLUE = 0x00274c, MAIZE = 0xffcb05;
 const GAME_HOURS = 3.5;
 const PUNT_AT = 0.30, OSU_END = 0.34, TD_AT = 0.88, GOAL_LINE = 45.7;
 export const ALL_LOOP_SECONDS = 360;
@@ -118,9 +120,9 @@ export function createMichiganGameDayStadium(scene) {
   const G = stadiumGround(), { cx, cz } = STADIUM;
   const dummy = new THREE.Object3D();
 
-  // The seating follows the surveyed bowl. Two instanced meshes draw the whole crowd.
+  // The seating follows the surveyed bowl. The regular pedestrian far-detail builder draws one static crowd mesh.
   const compact = TIER.name === 'phone' || TIER.name === 'slow' || XBOX;
-  const rows = compact ? 38 : 68, columns = compact ? 72 : 112;
+  const rows = compact ? 12 : 24, columns = compact ? 36 : 54;
   const seats = [];
   for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) {
     const a = (col + (row & 1) * 0.5) / columns * Math.PI * 2;
@@ -130,32 +132,77 @@ export function createMichiganGameDayStadium(scene) {
     const r = inner + AISLE_IN + (outer - CONCOURSE - inner - AISLE_IN) * t;
     seats.push({ x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r,
       y: G + WALL_TOP + (SEAT_TOP - WALL_TOP) * tread, yaw: a + Math.PI / 2,
-      order: (Math.imul(row + 1, 2654435761) ^ Math.imul(col + 1, 2246822519)) >>> 0,
-      color: [BLUE, BLUE, BLUE, MAIZE, 0xe4e0d2, 0x253957][(row * 19 + col * 7) % 6] });
+      order: (Math.imul(row + 1, 2654435761) ^ Math.imul(col + 1, 2246822519)) >>> 0 });
   }
   seats.sort((a, b) => a.order - b.order); // filling/emptying stays spread around the bowl
   const crowd = new THREE.Group();
   crowd.name = 'MichiganStadiumSpectators';
   group.add(crowd);
-  const crowdColors = [BLUE, MAIZE, 0xe4e0d2, 0x253957].map((hex) => new THREE.Color(hex));
-  const body = new THREE.InstancedMesh(geo(new THREE.CylinderGeometry(0.29, 0.34, 0.78, 5)), mat(0xffffff), seats.length);
-  const heads = new THREE.InstancedMesh(geo(new THREE.SphereGeometry(0.2, 5, 3)), mat(0xc99a75), seats.length);
+  const fanCrowd = new PersonCrowd(seats.length, { detail: 0, castShadow: false });
+  fanCrowd.begin();
   for (let i = 0; i < seats.length; i++) {
     const s = seats[i];
-    dummy.position.set(s.x, s.y + 0.52, s.z);
-    dummy.rotation.set(0, s.yaw, 0);
-    dummy.updateMatrix(); body.setMatrixAt(i, dummy.matrix);
-    body.setColorAt(i, crowdColors[s.color === BLUE ? 0 : s.color === MAIZE ? 1 : s.color === 0xe4e0d2 ? 2 : 3]);
-    dummy.position.y = s.y + 1.12;
-    dummy.updateMatrix(); heads.setMatrixAt(i, dummy.matrix);
+    const style = i % 4 === 0 ? PERSON_STYLE.CASUAL : PERSON_STYLE.MAIZE_BLUE + PERSON_STYLE.CASUAL;
+    fanCrowd.add(gameDayRig(300 + i, s.x, s.z, s.yaw, () => s.y, style, .88 + (i % 7) * .018));
   }
-  for (const mesh of [body, heads]) {
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
+  fanCrowd.end();
+  const fanMesh = fanCrowd.meshes[0];
+  fanMesh.count = 0;
+  fanMesh.visible = false;
+  crowd.add(fanMesh);
+  // Dense silhouettes fill the upper and distant rows in two draws; close seats retain the town's full NPC detail.
+  const denseSeats = [];
+  const denseRows = compact ? 52 : 76, denseColumns = compact ? 120 : 180;
+  for (let row = 0; row < denseRows; row++) for (let col = 0; col < denseColumns; col++) {
+    const a = (col + (row & 1) * .5) / denseColumns * Math.PI * 2;
+    if (Math.floor(a / (Math.PI * 2) * N) % 6 === 0) continue;
+    const [inner, outer] = radiiAt(a);
+    const t = (row + .5) / denseRows;
+    const r = inner + AISLE_IN + (outer - CONCOURSE - inner - AISLE_IN) * t;
+    denseSeats.push({ x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r,
+      y: G + WALL_TOP + (SEAT_TOP - WALL_TOP) * (row + 1) / denseRows,
+      order: (Math.imul(row + 17, 2654435761) ^ Math.imul(col + 11, 2246822519)) >>> 0 });
+  }
+  denseSeats.sort((a, b) => a.order - b.order);
+  const shirtColors = [0x00274c, 0x00274c, 0x00274c, 0xffcb05, 0xd8d9d7, 0x2d3c56].map((hex) => new THREE.Color(hex));
+  const skinColors = [0x4f3427, 0x9e6849, 0xc59670, 0xe0b98d].map((hex) => new THREE.Color(hex));
+  const silhouetteParts = [
+    new THREE.BoxGeometry(.46, .68, .27).translate(0, 1.08, 0),
+    new THREE.BoxGeometry(.16, .6, .2).translate(-.35, 1.02, 0),
+    new THREE.BoxGeometry(.16, .6, .2).translate(.35, 1.02, 0),
+    new THREE.BoxGeometry(.17, .73, .22).translate(-.14, .37, 0),
+    new THREE.BoxGeometry(.17, .73, .22).translate(.14, .37, 0)
+  ];
+  const silhouetteGeo = geo(mergeGeometries(silhouetteParts, false));
+  silhouetteParts.forEach((part) => part.dispose());
+  const distantBody = new THREE.InstancedMesh(silhouetteGeo, mat(0xffffff), denseSeats.length);
+  const distantHeads = new THREE.InstancedMesh(geo(new THREE.SphereGeometry(.18, 4, 3)), mat(0xffffff), denseSeats.length);
+  for (let i = 0; i < denseSeats.length; i++) {
+    const s = denseSeats[i];
+    dummy.position.set(s.x, s.y, s.z); dummy.updateMatrix(); distantBody.setMatrixAt(i, dummy.matrix);
+    dummy.position.y = s.y + 1.62; dummy.updateMatrix(); distantHeads.setMatrixAt(i, dummy.matrix);
+    distantBody.setColorAt(i, shirtColors[i % shirtColors.length]);
+    distantHeads.setColorAt(i, skinColors[(i * 7) % skinColors.length]);
+  }
+  for (const mesh of [distantBody, distantHeads]) {
+    mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+    mesh.count = 0;
     mesh.castShadow = false;
+    mesh.frustumCulled = false;
     crowd.add(mesh);
   }
-  body.instanceColor.needsUpdate = true;
+  const closeSeats = seats.filter((_, i) => i % 7 === 0);
+  const closeCrowd = new PersonCrowd(closeSeats.length, { detail: 1, castShadow: false });
+  closeCrowd.begin();
+  for (let i = 0; i < closeSeats.length; i++) {
+    const s = closeSeats[i];
+    closeCrowd.add(gameDayRig(5000 + i, s.x, s.z, s.yaw, () => s.y,
+      i % 5 ? PERSON_STYLE.MAIZE_BLUE + PERSON_STYLE.CASUAL : PERSON_STYLE.CASUAL));
+  }
+  closeCrowd.end();
+  const closeMesh = closeCrowd.meshes[0];
+  closeMesh.count = 0; closeMesh.visible = false;
+  crowd.add(closeMesh);
 
   // The pitch in landmarks.js has this same centre and rotation.
   const field = new THREE.Group();
@@ -163,19 +210,14 @@ export function createMichiganGameDayStadium(scene) {
   field.position.set(STADIUM.pitch.cx, G + FIELD_Y + 0.04, STADIUM.pitch.cz);
   field.rotation.y = Math.PI / 2 - STADIUM.pitch.angle;
   group.add(field);
-  const torso = geo(new THREE.CylinderGeometry(0.32, 0.38, 0.85, 6));
-  const helmet = geo(new THREE.SphereGeometry(0.28, 7, 5));
-  const legs = geo(new THREE.CylinderGeometry(0.13, 0.15, 0.65, 5));
-  const arms = geo(new THREE.CylinderGeometry(0.105, 0.12, 0.65, 5));
-  const teams = [
-    { body: new THREE.InstancedMesh(torso, mat(BLUE), 11), helmet: new THREE.InstancedMesh(helmet, mat(MAIZE), 11) },
-    { body: new THREE.InstancedMesh(torso, mat(SCARLET), 11), helmet: new THREE.InstancedMesh(helmet, mat(0xd8d8d8), 11) }
-  ];
-  const playerLegs = new THREE.InstancedMesh(legs, mat(0xf0f0ed), 44);
-  const playerArms = new THREE.InstancedMesh(arms, mat(0xe7e4db), 44);
-  for (const team of teams) { field.add(team.body, team.helmet); team.body.frustumCulled = team.helmet.frustumCulled = false; }
-  field.add(playerLegs, playerArms);
-  playerLegs.frustumCulled = playerArms.frustumCulled = false;
+  const playerCrowd = new PersonCrowd(22, { detail: 1, castShadow: false });
+  const players = Array.from({ length: 22 }, (_, slot) => gameDayRig(2000 + slot, 0, 0, 0, () => 0,
+    slot < 11 ? PERSON_STYLE.GAME_MICHIGAN : PERSON_STYLE.GAME_OHIO, 1.06));
+  playerCrowd.meshes.forEach((m) => field.add(m));
+  const helmetGeo = geo(new THREE.SphereGeometry(.29, 8, 5));
+  const helmets = [new THREE.InstancedMesh(helmetGeo, mat(MAIZE), 11),
+    new THREE.InstancedMesh(helmetGeo, mat(0xd9dce2), 11)];
+  for (const helmet of helmets) { helmet.frustumCulled = false; field.add(helmet); }
   const football = new THREE.Group();
   football.add(new THREE.Mesh(geo(new THREE.SphereGeometry(0.27, 10, 7)), mat(0x704126)));
   football.scale.set(0.75, 0.75, 1.1);
@@ -219,8 +261,9 @@ export function createMichiganGameDayStadium(scene) {
   }
   function movePlayers(state, exitProgress, seconds) {
     const ball = ballPose(state);
+    playerCrowd.begin();
     for (let teamIndex = 0; teamIndex < 2; teamIndex++) for (let i = 0; i < 11; i++) {
-      const team = teams[teamIndex];
+      const rig = players[teamIndex * 11 + i];
       const lane = i - 5;
       const pose = playerPose(state, teamIndex, i);
       let { x, z } = pose;
@@ -229,28 +272,38 @@ export function createMichiganGameDayStadium(scene) {
         x += ((teamIndex ? 34 : -34) + lane * 0.3 - x) * exit;
         z += ((teamIndex ? 37 : -37) - z) * exit;
       }
-      dummy.rotation.set(0, teamIndex ? Math.PI : 0, 0);
-      dummy.position.set(x, 1.15, z); dummy.updateMatrix(); team.body.setMatrixAt(i, dummy.matrix);
-      dummy.position.y = 1.8; dummy.updateMatrix(); team.helmet.setMatrixAt(i, dummy.matrix);
-      for (const side of [-1, 1]) {
-        dummy.position.set(x + side * 0.17, 0.43, z + side * Math.sin(seconds * 12 + i) * (pose.celebrate ? .04 : .12));
-        dummy.updateMatrix(); playerLegs.setMatrixAt((teamIndex * 11 + i) * 2 + (side + 1) / 2, dummy.matrix);
-        dummy.rotation.z = pose.celebrate ? side * .58 : side * (state.phase === 'osu' ? .18 : .27);
-        dummy.position.set(x + side * .43, pose.celebrate ? 2.08 + Math.sin(seconds * 9 + i) * .12 : 1.2, z + .12);
-        dummy.updateMatrix(); playerArms.setMatrixAt((teamIndex * 11 + i) * 2 + (side + 1) / 2, dummy.matrix);
-        dummy.rotation.z = 0;
-      }
+      const moving = Math.hypot(x - rig.x, z - rig.z) > .04;
+      const heading = moving ? Math.atan2(x - rig.x, z - rig.z) : teamIndex ? Math.PI : 0;
+      rig.update(Math.max(.016, Math.min(.1, seconds - lastMove)), x, z, heading, () => 0,
+        null, pose.celebrate ? .12 + Math.sin(seconds * 9 + i) * .04 : 0);
+      playerCrowd.add(rig);
+      dummy.position.set(x, pose.celebrate ? 1.86 + Math.sin(seconds * 9 + i) * .04 : 1.82, z);
+      dummy.rotation.set(0, heading, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix(); helmets[teamIndex].setMatrixAt(i, dummy.matrix);
     }
-    for (const team of teams) { team.body.instanceMatrix.needsUpdate = true; team.helmet.instanceMatrix.needsUpdate = true; }
-    playerLegs.instanceMatrix.needsUpdate = playerArms.instanceMatrix.needsUpdate = true;
+    playerCrowd.end();
+    for (const helmet of helmets) helmet.instanceMatrix.needsUpdate = true;
     football.position.set(ball.x, ball.y, ball.z);
     football.rotation.x = ball.airborne ? seconds * 19 : 0;
   }
-  function update(hour, seconds, finalPreview = false) {
+  function update(hour, seconds, finalPreview = false, focus = null) {
+    // The posed NPC meshes use GPU positions and cannot rely on geometry bounds for frustum culling.
+    if (focus && Math.hypot(focus.x - cx, focus.z - cz) > 1200) {
+      group.visible = false;
+      lastMotion = '';
+      return;
+    }
     const occupancy = finalPreview ? 0 : crowdShareAtHour(hour);
     const count = Math.round(seats.length * occupancy);
-    body.count = heads.count = count;
-    crowd.visible = count > 0;
+    fanMesh.count = count;
+    fanMesh.visible = count > 0;
+    const denseCount = Math.round(denseSeats.length * occupancy);
+    distantBody.count = distantHeads.count = denseCount;
+    const nearby = !focus || Math.hypot(focus.x - cx, focus.z - cz) < 260;
+    closeMesh.count = nearby ? Math.round(closeSeats.length * occupancy) : 0;
+    closeMesh.visible = closeMesh.count > 0;
+    crowd.visible = denseCount > 0;
     const play = finalPreview ? null : possessionAtHour(hour);
     const leaving = !finalPreview && hour >= 15.5 && hour < 15.55;
     field.visible = !!play || leaving;
@@ -269,10 +322,13 @@ export function createMichiganGameDayStadium(scene) {
       lastMotion = key;
     }
   }
-  return { update, spectatorCount: seats.length, playerCount: 22,
+  return { update, spectatorCount: denseSeats.length, playerCount: 22,
     dispose() {
       group.removeFromParent();
       texture.dispose();
+      disposeGameDayCrowd(fanCrowd);
+      disposeGameDayCrowd(closeCrowd);
+      disposeGameDayCrowd(playerCrowd);
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     } };

@@ -334,6 +334,12 @@ html.mac-window .hud-top-right { top: 58px; }
 .game-day-stops li.visited .game-day-check { background: #ffcb05; color: #00274c; }
 .game-day-stops li.visited { font-weight: 650; }
 .game-day-next { margin: 0 0 9px; color: var(--text-2); line-height: 1.35; }
+.game-day-activity { margin: 8px 0; padding: 8px; border: 1px solid rgba(255,203,5,.55); border-radius: 6px; background: rgba(0,39,76,.85); color: #fff; }
+.game-day-activity[hidden] { display: none; }
+.game-day-activity strong { color: #ffcb05; }
+.game-day-activity p { margin: 4px 0; line-height: 1.35; }
+.game-day-activity-meter { height: 8px; margin: 8px 0; border-radius: 5px; background: linear-gradient(90deg,#a93127 0 30%,#ffcb05 30% 43%,#56b975 43% 57%,#ffcb05 57% 70%,#a93127 70%); }
+.game-day-activity-meter span { display: block; width: 3px; height: 14px; position: relative; top: -3px; border-radius: 2px; background: #fff; box-shadow: 0 0 3px #00274c; }
 .game-day-preview { display: grid; gap: 4px; font-size: 11px; font-weight: 650; }
 .game-day-preview select { width: 100%; min-height: 30px; border: 1px solid rgba(128, 128, 128, .45); border-radius: 6px; padding: 3px 6px; background: #00274c; color: #fff; font: inherit; }
 .game-day-preview select:focus-visible { outline: 2px solid #ffcb05; outline-offset: 2px; }

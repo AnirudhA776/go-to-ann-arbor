@@ -9,8 +9,9 @@ and a permanent maize-and-blue car reward.
 1. Between 9:00 AM and noon Ann Arbor time, the Pioneer tailgate
    appears at the southwest corner of W Stadium Blvd and S Main St;
    the other two appear near U-M Golf Course and Burns Park.
-2. Each tailgate has recognizable Michigan-themed tents, fans,
-   decorations, and a reachable checkpoint.
+2. Each tailgate has two Michigan-themed canopy tents with chairs,
+   a food table, drinks, coolers, naturally dressed fans, a greeter,
+   and a reachable checkpoint.
 3. Visiting each checkpoint on foot or in a vehicle marks progress
    from 0/3 to 3/3.
 4. After visiting all three, the player approaches Ani near the
@@ -28,6 +29,18 @@ and a permanent maize-and-blue car reward.
    70-0 at 3:30 PM; Ohio State never scores.
 10. Players leave the field by 3:33 PM, and the crowd empties by
     4:00 PM. A clear FINAL 70-0 result remains visible afterward.
+11. Large in-world labels identify Ani and all three tailgates.
+12. On foot at each tailgate, E starts a replayable activity: three
+    cornhole throws at Pioneer, three football target throws at U-M
+    Golf Course, and a timed three-item grill challenge at Burns Park.
+    A separate in-world Stand Here marker identifies each interaction
+    spot; the quest checkpoint remains independent. The HUD keeps its
+    timing slider, instructions, score, and feedback. Colored projectile
+    trails show the full throw: green hole/through-target (3), yellow
+    board/near miss (1), red miss (0). Grill food flashes and bounces
+    green for perfect (3), yellow for imperfect (1), red for burned (0).
+    The grill sits inside Burns Park away from the parked cars.
+    Activity scores do not change quest visits or saved car ownership.
 
 ## Time and Testing
 Use America/Detroit local time. Every day, Auto follows this schedule:
@@ -88,6 +101,19 @@ unlocked permanently. The football event repeats daily.
 - Use existing car restyle logic for the reward.
 - Use Lamp save() and load() for persistent quest state.
 - Favor instanced or low-poly geometry for spectators and players.
+- Reuse the town's PersonRig and PersonCrowd for Ani, tailgate fans and
+  greeters, stadium spectators, and players. Give players team colors
+  through style flags, keep stadium spectators in the far-detail mesh,
+  and batch static furniture and food. Skip stadium animation when
+  the player is far away.
+- Fill the stadium with dense, instanced low-poly NPC silhouettes
+  (head, torso, arms, legs) while retaining detailed NPCs near the
+  seats and the field. All crowd
+  layers use the same 10:00–16:00 occupancy curve.
+- Use small canvas sprites for readable world labels, simple reusable
+  geometry for activities, and real-time E interactions that work only
+  on foot during the tailgate window. Keep activity state separate
+  from the persistent quest save.
 - Place tents and NPCs on accessible ground, avoiding roads,
   buildings, and active golf surfaces.
 - Avoid breaking existing travel modes, golf, fishing, or maps.
@@ -122,6 +148,9 @@ unlocked permanently. The football event repeats daily.
 - Syntax, timing, scoring, and integration checks pass. The game
   remains playable without major performance regression.
 - Existing movement, vehicles, map, golf and fishing keep working.
+- World labels remain readable; the stadium looks full by noon, then
+  empties by 16:00. All three activities accept E, show score and
+  feedback, and can be replayed without changing quest progress.
 
 ## Scope Limits
 Use deterministic scripted routes and possessions rather than a full
